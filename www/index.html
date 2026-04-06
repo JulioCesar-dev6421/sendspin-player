@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sendspin TV Player</title>
+    <link rel="icon" href="data:,">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: white;
+        }
+
+        #bg-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            display: flex;
+            background: #000;
+        }
+
+        #bg-image {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            filter: blur(60px) brightness(0.25);
+            transition: opacity 1.5s ease-in-out, background-image 1.5s ease-in-out;
+            z-index: -2;
+            opacity: 0;
+        }
+
+        #bg-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.3) 0%, rgba(0, 0, 0, 1) 100%);
+        }
+
+        .marquee-container {
+            overflow: hidden;
+            white-space: nowrap;
+            width: 100%;
+            mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+        }
+
+        .marquee-text {
+            display: inline-block;
+            padding-left: 100%;
+            animation: marquee 25s linear infinite;
+            font-size: clamp(1.5rem, 10vw, 5rem);
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            text-transform: uppercase;
+        }
+
+        @keyframes marquee {
+            0% { transform: translate(0, 0); }
+            100% { transform: translate(-100%, 0); }
+        }
+
+        .album-tile {
+            width: clamp(160px, 60vw, 420px);
+            aspect-ratio: 1/1;
+            border-radius: clamp(12px, 5vw, 32px);
+            box-shadow: 0 40px 80px rgba(0,0,0,0.8);
+            background-size: cover;
+            background-position: center;
+            background-color: #111;
+            transition: opacity 1s ease-in-out, transform 0.5s ease, background-image 1s ease-in-out;
+            border: 1px solid rgba(255,255,255,0.1);
+            opacity: 0;
+        }
+
+        .progress-container {
+            width: 100%;
+            height: 4px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        #progress-bar {
+            height: 100%;
+            background: #fff;
+            width: 0%;
+            transition: width 1s linear;
+        }
+
+        #config-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.98);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(15px);
+            padding: 20px;
+        }
+
+        .input-field {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 1rem;
+            border-radius: 12px;
+            width: 100%;
+            color: white;
+            outline: none;
+            transition: all 0.3s;
+            font-size: 16px; /* Evita zoom automático no iOS */
+        }
+
+        .input-field:focus {
+            border-color: #fff;
+            background: rgba(255,255,255,0.1);
+        }
+
+        .show-content {
+            opacity: 1 !important;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Layer de Interação para Manutenção -->
+    <div id="interaction-layer" class="fixed inset-0 z-[100] cursor-default"></div>
+
+    <!-- Modal de Configuração -->
+    <div id="config-modal">
+        <div class="bg-[#0a0a0a] p-8 md:p-12 rounded-[30px] md:rounded-[40px] border border-white/10 w-full max-w-lg shadow-2xl">
+            <h2 class="text-2xl md:text-3xl font-black mb-6 md:mb-8 text-center tracking-tight">CONFIGURAÇÃO</h2>
+            <div class="space-y-4 md:space-y-6">
+                <div>
+                    <label class="text-[9px] md:text-[10px] uppercase tracking-[0.3em] text-white/40 block mb-2 md:mb-3 font-bold">Endereço IP do Servidor</label>
+                    <input type="text" id="cfg-ip" class="input-field" placeholder="192.168.x.x">
+                </div>
+                <div>
+                    <label class="text-[9px] md:text-[10px] uppercase tracking-[0.3em] text-white/40 block mb-2 md:mb-3 font-bold">Porta</label>
+                    <input type="text" id="cfg-port" class="input-field" placeholder="8927">
+                </div>
+                <div>
+                    <label class="text-[9px] md:text-[10px] uppercase tracking-[0.3em] text-white/40 block mb-2 md:mb-3 font-bold">Nome do Dispositivo</label>
+                    <input type="text" id="cfg-name" class="input-field" placeholder="Ex: TV Quarto">
+                </div>
+                <button id="save-config" class="w-full bg-white text-black font-black py-4 md:py-5 rounded-2xl mt-4 hover:scale-[1.02] active:scale-[0.98] transition-all">CONECTAR AGORA</button>
+                <p class="text-[8px] md:text-[9px] text-center text-white/20 mt-4 md:mt-6 uppercase tracking-[0.2em]">Pressione e segure por 5s para editar novamente.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Status Badge -->
+    <div class="absolute top-4 left-4 md:top-10 md:left-10 z-10 flex items-center bg-black/40 px-3 py-1.5 md:px-5 md:py-2 rounded-full border border-white/5 backdrop-blur-2xl">
+        <div id="status-dot" class="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-yellow-500 mr-2 md:mr-3"></div>
+        <span id="status-text" class="text-[7px] md:text-[9px] font-black uppercase tracking-[0.2em] md:tracking-[0.3em] text-white/60 text-shadow">Status</span>
+    </div>
+
+    <div id="bg-container">
+        <div id="bg-image"></div>
+        <div id="bg-overlay"></div>
+    </div>
+
+    <main class="h-screen flex flex-col justify-center md:justify-end p-6 md:p-16 lg:p-24 overflow-hidden">
+        <div class="flex flex-col md:flex-row justify-between items-center md:items-end w-full gap-8 md:gap-20">
+            
+            <div class="flex flex-col flex-1 w-full overflow-hidden text-center md:text-left order-2 md:order-1">
+                <div id="meta-container" class="transition-opacity duration-1000 opacity-0">
+                    <div class="marquee-container">
+                        <h1 id="track-name" class="marquee-text">Sincronizando...</h1>
+                    </div>
+                    <div class="flex flex-col mt-2 md:mt-8 md:ml-10 md:border-l-4 md:border-white/10 md:pl-10">
+                        <p id="artist-name" class="text-xl md:text-5xl lg:text-7xl text-white font-black opacity-90 tracking-tighter leading-tight truncate">Carregando</p>
+                        <p id="album-name" class="text-[10px] md:text-xl text-white/30 font-bold tracking-[0.3em] md:tracking-[0.4em] uppercase mt-1 md:mt-4 italic truncate">Sendspin Station</p>
+                    </div>
+                    
+                    <div class="progress-container mt-6 md:mt-16 md:ml-10 w-full max-w-4xl mx-auto md:mx-0">
+                        <div id="progress-bar"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col items-center flex-shrink-0 order-1 md:order-2">
+                <div id="album-tile" class="album-tile"></div>
+                <p id="player-id-label" class="mt-4 md:mt-12 text-[7px] md:text-[9px] text-white/15 font-mono tracking-[0.3em] md:tracking-[0.5em] uppercase"></p>
+            </div>
+            
+        </div>
+    </main>
+
+    <script type="module">
+        import { SendspinPlayer } from 'https://esm.sh/@sendspin/sendspin-js';
+
+        const STORAGE_KEY = 'sendspin_tv_v3_config';
+        let config = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        let player = null;
+        let currentTrackId = "";
+        let maintenanceTimer;
+
+        // UI Refs
+        const trackNameEl = document.getElementById('track-name');
+        const artistNameEl = document.getElementById('artist-name');
+        const albumNameEl = document.getElementById('album-name');
+        const albumTileEl = document.getElementById('album-tile');
+        const bgImageEl = document.getElementById('bg-image');
+        const progressBarEl = document.getElementById('progress-bar');
+        const statusTextEl = document.getElementById('status-text');
+        const statusDotEl = document.getElementById('status-dot');
+        const metaContainer = document.getElementById('meta-container');
+        const configModal = document.getElementById('config-modal');
+        const interactionLayer = document.getElementById('interaction-layer');
+
+        // Lógica de Manutenção: Segurar 5 segundos
+        const startTimer = () => { maintenanceTimer = setTimeout(() => { configModal.style.display = 'flex'; }, 5000); };
+        const endTimer = () => { clearTimeout(maintenanceTimer); };
+        interactionLayer.onmousedown = interactionLayer.ontouchstart = startTimer;
+        interactionLayer.onmouseup = interactionLayer.onmouseleave = interactionLayer.ontouchend = endTimer;
+
+        // Salvar Configurações
+        document.getElementById('save-config').onclick = () => {
+            const ip = document.getElementById('cfg-ip').value.trim();
+            const port = document.getElementById('cfg-port').value.trim();
+            const name = document.getElementById('cfg-name').value.trim();
+
+            if (ip && port && name) {
+                const newConfig = {
+                    serverIp: ip,
+                    port: port,
+                    playerName: name,
+                    playerId: config?.playerId || 'tv-' + Math.random().toString(36).substr(2, 6)
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(newConfig));
+                window.location.reload();
+            }
+        };
+
+        function refreshDynamicImage(trackTitle, artistName) {
+            const seed = btoa(trackTitle + artistName).substring(0, 10);
+            const size = window.innerWidth > 1400 ? 1000 : 800;
+            const cacheBuster = Date.now(); 
+            const imageUrl = `https://picsum.photos/seed/${seed}/${size}/${size}?random=${cacheBuster}`;
+            
+            const img = new Image();
+            img.onload = () => {
+                albumTileEl.style.backgroundImage = `url('${imageUrl}')`;
+                bgImageEl.style.backgroundImage = `url('${imageUrl}')`;
+                albumTileEl.classList.add('show-content');
+                bgImageEl.classList.add('show-content');
+                metaContainer.classList.add('show-content');
+            };
+            img.src = imageUrl;
+        }
+
+        function updateUI(state) {
+            if (!state) return;
+            const meta = state.serverState?.metadata || state.metadata || state.groupState?.metadata;
+            
+            if (meta && (meta.title || meta.name)) {
+                const title = meta.title || meta.name;
+                const artist = meta.artist || meta.author || "Desconhecido";
+                
+                trackNameEl.innerText = title;
+                artistNameEl.innerText = artist;
+                albumNameEl.innerText = meta.album || "Sendspin Stream";
+
+                const trackIdentifier = title + artist;
+                if (trackIdentifier !== currentTrackId) {
+                    currentTrackId = trackIdentifier;
+                    refreshDynamicImage(title, artist);
+                }
+            }
+
+            const current = state.serverState?.current || state.current || state.position || 0;
+            const duration = state.serverState?.duration || state.duration || 0;
+            if (duration > 0) {
+                const percent = (current / duration) * 100;
+                progressBarEl.style.width = `${percent}%`;
+            }
+
+            if (player && player.connected) {
+                statusDotEl.className = "w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.7)]";
+                statusTextEl.innerText = `Online: ${config.playerName}`;
+            } else {
+                statusDotEl.className = "w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.7)]";
+                statusTextEl.innerText = "Reconectando...";
+            }
+        }
+
+        async function startConnection() {
+            if (!config) {
+                configModal.style.display = 'flex';
+                return;
+            }
+
+            document.getElementById('cfg-ip').value = config.serverIp;
+            document.getElementById('cfg-port').value = config.port;
+            document.getElementById('cfg-name').value = config.playerName;
+            document.getElementById('player-id-label').innerText = `ID: ${config.playerId}`;
+
+            const baseUrl = `http://${config.serverIp}:${config.port}`;
+            player = new SendspinPlayer({
+                playerId: config.playerId,
+                baseUrl: baseUrl,
+                clientName: config.playerName,
+                correctionMode: 'sync',
+                onStateChange: (state) => updateUI(state)
+            });
+
+            try { await player.connect(); } catch (err) { setTimeout(startConnection, 5000); }
+        }
+
+        window.onload = startConnection;
+    </script>
+</body>
+</html>
